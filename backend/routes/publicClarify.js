@@ -24,7 +24,7 @@ router.get("/:token", async (req, res) => {
 
     return res.json({
       summary: doc.brief?.summary || "Project Clarification",
-      questions: doc.questions || [],
+      questions: Array.isArray(doc.questions) ? doc.questions : [],
       status: doc.status,
       updatedAt: doc.updatedAt,
     });
@@ -47,26 +47,37 @@ router.post("/:token/answers", async (req, res) => {
         ? req.body.clientName.trim().slice(0, 60)
         : "Client";
     const answers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const questions = Array.isArray(doc.questions) ? [...doc.questions] : [];
 
     let updatedCount = 0;
     answers.forEach((ans, idx) => {
-      if (typeof ans === "string" && doc.questions[idx]) {
+      if (typeof ans === "string" && questions[idx]) {
         const trimmed = ans.trim().slice(0, 1000);
-        if (trimmed && trimmed !== doc.questions[idx].answer) {
-          doc.questions[idx].answer = trimmed;
-          doc.questions[idx].answeredBy = `${clientName} (Client Link)`;
-          doc.questions[idx].answeredAt = new Date();
+        if (trimmed && trimmed !== questions[idx].answer) {
+          questions[idx] = {
+            ...(questions[idx].toObject ? questions[idx].toObject() : questions[idx]),
+            answer: trimmed,
+            answeredBy: `${clientName} (Client Link)`,
+            answeredAt: new Date(),
+          };
           updatedCount += 1;
         }
       }
     });
 
     if (updatedCount > 0) {
+      doc.questions = questions;
+      doc.markModified("questions");
+
+      if (!Array.isArray(doc.activityLog)) doc.activityLog = [];
       doc.activityLog.push({
         action: "Client Submitted Replies",
         actor: clientName,
         detail: `Answered ${updatedCount} question(s) via public clarification link`,
+        createdAt: new Date(),
       });
+      doc.markModified("activityLog");
+
       await doc.save();
     }
 
