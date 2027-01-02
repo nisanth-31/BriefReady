@@ -774,7 +774,7 @@ export default function App() {
                     isSaved={Boolean(activeBriefId)}
                     onBriefChange={handleBriefUpdate}
                     setBrief={handleBriefUpdate}
-                    checklist={checklist}
+                    checklist={analysis?.checklist || []}
                     clarifyToken={clarifyLinkToken}
                     onSaveShare={() => handleSaveBrief()}
                     onSave={() => handleSaveBrief()}
