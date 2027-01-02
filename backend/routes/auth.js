@@ -25,7 +25,9 @@ function serializeUser(user) {
     name: user.name,
     email: user.email,
     role: user.role,
+    jobTitle: user.jobTitle || "Developer",
     teamCode: user.teamCode || "",
+    createdAt: user.createdAt,
   };
 }
 
@@ -40,6 +42,7 @@ export async function seedJudgeAccount() {
         email: JUDGE_EMAIL,
         passwordHash,
         role: "judge",
+        jobTitle: "Hackathon Judge",
         teamCode: JUDGE_TEAM_CODE,
       });
       console.log(`Seeded sample judge account: ${JUDGE_EMAIL} (team: ${JUDGE_TEAM_CODE})`);
@@ -162,6 +165,32 @@ router.put("/team", ensureDB, requireAuth, async (req, res) => {
   } catch (err) {
     console.error("PUT /api/auth/team error:", err);
     return res.status(500).json({ error: "Could not update team code." });
+  }
+});
+
+// PUT /api/auth/profile — update name, jobTitle, and teamCode
+router.put("/profile", ensureDB, requireAuth, async (req, res) => {
+  try {
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 80) : "";
+    const jobTitle =
+      typeof req.body?.jobTitle === "string" ? req.body.jobTitle.trim().slice(0, 60) : "";
+    const teamCode = sanitizeTeamCode(req.body?.teamCode);
+
+    if (name.length < 2) {
+      return res.status(400).json({ error: "Name must be at least 2 characters." });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: { name, jobTitle: jobTitle || "Developer", teamCode } },
+      { returnDocument: "after" }
+    );
+    if (!user) return res.status(404).json({ error: "User not found." });
+
+    return res.json({ user: serializeUser(user) });
+  } catch (err) {
+    console.error("PUT /api/auth/profile error:", err);
+    return res.status(500).json({ error: "Could not update profile." });
   }
 });
 

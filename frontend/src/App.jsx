@@ -1,769 +1,803 @@
-import { useCallback, useEffect, useState } from "react";
-import { RotateCcw, History, LogOut, BarChart3, Gauge } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import {
+  Sparkles,
+  LayoutDashboard,
+  FilePlus2,
+  BarChart3,
+  FolderOpen,
+  LogOut,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+} from "lucide-react";
+
 import AuthPage from "./components/AuthPage";
+import DashboardHome from "./components/DashboardHome";
 import InputBar from "./components/InputBar";
 import RequestPane from "./components/RequestPane";
 import ReviewPane from "./components/ReviewPane";
 import BriefPane from "./components/BriefPane";
-import HistoryDrawer from "./components/HistoryDrawer";
 import TeamHandoffBar from "./components/TeamHandoffBar";
 import ScopeAndActivityPanel from "./components/ScopeAndActivityPanel";
+import HistoryDrawer from "./components/HistoryDrawer";
 import ClientClarifyPage from "./components/ClientClarifyPage";
 import AnalyticsModal from "./components/AnalyticsModal";
-import DashboardHome from "./components/DashboardHome";
+import ProfileModal from "./components/ProfileModal";
 
-const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
+const API_BASE = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(
+  /\/+$/,
+  ""
+);
 const TOKEN_KEY = "briefready_token";
 
-function computeEstimate(result) {
-  const c = result?.confirmed?.length || 0;
-  const u = result?.unclear?.length || 0;
-  const m = result?.missing?.length || 0;
-  const p1 = (result?.questions || []).filter((q) => q.priority === "P1 HIGH").length;
-  const score = c + u + m;
-
-  if (score <= 5 && m <= 2) {
-    return { size: "Small", sprints: "1–2 sprints", risk: p1 >= 2 ? "Medium" : "Low" };
-  }
-  if (score <= 10 && m <= 5) {
-    return { size: "Medium", sprints: "2–4 sprints", risk: p1 >= 2 ? "High" : "Medium" };
-  }
-  return { size: "Large", sprints: "4+ sprints", risk: "High" };
+function getInitials(name = "") {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 export default function App() {
-  const clarifyParam = new URLSearchParams(window.location.search).get("clarify");
-  if (clarifyParam) {
-    return <ClientClarifyPage apiBase={API_BASE} clarifyToken={clarifyParam} />;
-  }
-  return <AuthenticatedApp />;
-}
+  // Check for public zero-login client clarification route (?clarify=<token>)
+  const clarifyToken = new URLSearchParams(window.location.search).get("clarify");
 
-function AuthenticatedApp() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || "");
   const [user, setUser] = useState(null);
-  const [authChecking, setAuthChecking] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [authChecking, setAuthChecking] = useState(() =>
+    Boolean(localStorage.getItem(TOKEN_KEY))
+  );
 
+  // Navigation & modals
+  const [view, setView] = useState("dashboard"); // "dashboard" | "workspace"
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [historyScope, setHistoryScope] = useState("mine"); // "mine" | "team"
+
+  // Brief library
+  const [briefs, setBriefs] = useState([]);
+  const [briefsLoading, setBriefsLoading] = useState(false);
+
+  // Active brief workspace state
+  const [activeBriefId, setActiveBriefId] = useState(null);
+  const [clarifyLinkToken, setClarifyLinkToken] = useState("");
   const [rawText, setRawText] = useState("");
-  const [projectType, setProjectType] = useState("auto");
-  const [currentBriefId, setCurrentBriefId] = useState(null);
-  const [clarifyToken, setClarifyToken] = useState("");
-  const [handoffStatus, setHandoffStatus] = useState("draft");
+  const [projectType, setProjectType] = useState("General Web App");
+  const [analysis, setAnalysis] = useState(null);
+  const [status, setStatus] = useState("draft");
   const [assignee, setAssignee] = useState("");
   const [teamNotes, setTeamNotes] = useState([]);
   const [scopeChecks, setScopeChecks] = useState([]);
   const [activityLog, setActivityLog] = useState([]);
+  const [activeQuote, setActiveQuote] = useState("");
 
-  const [result, setResult] = useState(null);
-  const [brief, setBrief] = useState(null);
-  const [checklist, setChecklist] = useState([]);
-  const [activeQuote, setActiveQuote] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [slowWarning, setSlowWarning] = useState(false);
+  // Request statuses & feedback
+  const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [shareNotice, setShareNotice] = useState(null);
   const [error, setError] = useState("");
-  const [serverHealth, setServerHealth] = useState({ status: "checking", database: "disabled" });
+  const [toast, setToast] = useState(null); // { type: "success" | "error", message: string }
 
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [briefScope, setBriefScope] = useState("mine");
-  const [myBriefsCount, setMyBriefsCount] = useState(0);
-  const [historyBriefs, setHistoryBriefs] = useState([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-
-  const [analyticsOpen, setAnalyticsOpen] = useState(false);
-  const [analyticsScope, setAnalyticsScope] = useState("mine");
-  const [analyticsStats, setAnalyticsStats] = useState(null);
-  const [analyticsLoading, setAnalyticsLoading] = useState(false);
-
-  const authHeaders = () => ({
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
-  });
-
-  const fetchHistory = useCallback(
-    async (activeToken, activeScope = briefScope) => {
-      const t = activeToken || token;
-      if (!t) return;
-      setHistoryLoading(true);
-      try {
-        const res = await fetch(`${API_BASE}/api/briefs?scope=${activeScope}`, {
-          headers: { Authorization: `Bearer ${t}` },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setHistoryBriefs(data);
-          if (activeScope === "mine") setMyBriefsCount(data.length);
-        }
-      } catch {
-        // Keep current list on transient error
-      } finally {
-        setHistoryLoading(false);
-      }
-    },
-    [token, briefScope]
-  );
-
-  const fetchAnalytics = async (nextScope = analyticsScope) => {
-    setAnalyticsScope(nextScope);
-    setAnalyticsLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/briefs/stats?scope=${nextScope}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) setAnalyticsStats(await res.json());
-    } finally {
-      setAnalyticsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetch(`${API_BASE}/api/health`)
-      .then((res) => res.json())
-      .then((data) => setServerHealth({ status: "ok", database: data.database || "disabled" }))
-      .catch(() => setServerHealth({ status: "offline", database: "disabled" }));
+  const showToast = useCallback((message, type = "success") => {
+    setToast({ message, type });
+    window.clearTimeout(window.__briefreadyToastTimer);
+    window.__briefreadyToastTimer = window.setTimeout(() => {
+      setToast(null);
+    }, 3200);
   }, []);
 
+  const authHeaders = useCallback(
+    (extra = {}) => ({
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...extra,
+    }),
+    [token]
+  );
+
+  // Public client clarification link bypasses login completely
+  if (clarifyToken) {
+    return <ClientClarifyPage token={clarifyToken} apiBase={API_BASE} />;
+  }
+
+  // Verify existing token on mount
   useEffect(() => {
     if (!token) {
       setAuthChecking(false);
       return;
     }
-    fetch(`${API_BASE}/api/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Invalid session");
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error("Session expired");
         const data = await res.json();
-        setUser(data.user);
-      })
-      .catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        setToken("");
-        setUser(null);
-      })
-      .finally(() => setAuthChecking(false));
+        if (!cancelled) {
+          setUser(data.user || data);
+        }
+      } catch {
+        if (!cancelled) {
+          localStorage.removeItem(TOKEN_KEY);
+          setToken("");
+          setUser(null);
+        }
+      } finally {
+        if (!cancelled) setAuthChecking(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
-  const hydrateBrief = (data) => {
-    setCurrentBriefId(data.id);
-    setClarifyToken(data.clarifyToken || "");
-    setRawText(data.rawText || "");
-    setProjectType(data.projectType || "auto");
-    setHandoffStatus(data.status || "draft");
-    setAssignee(data.assignee || "");
-    setTeamNotes(data.teamNotes || []);
-    setScopeChecks(data.scopeChecks || []);
-    setActivityLog(data.activityLog || []);
-    setResult(data);
-    setBrief(data.brief);
-    setChecklist(data.checklist || []);
-  };
+  // Fetch briefs library (mine or team)
+  const fetchBriefs = useCallback(
+    async (scope = historyScope) => {
+      if (!token) return;
+      setBriefsLoading(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/briefs?scope=${scope}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error("Failed to load briefs");
+        const data = await res.json();
+        setBriefs(Array.isArray(data) ? data : data.briefs || []);
+      } catch (err) {
+        console.error("Failed to fetch briefs:", err);
+      } finally {
+        setBriefsLoading(false);
+      }
+    },
+    [token, historyScope]
+  );
 
   useEffect(() => {
-    if (!user || !token) return;
-    fetchHistory(token, "mine");
+    if (user && token) {
+      fetchBriefs(historyScope);
+    }
+  }, [user, token, historyScope, fetchBriefs]);
 
-    const params = new URLSearchParams(window.location.search);
-    const briefId = params.get("brief");
-    if (!briefId) return;
-
-    setLoading(true);
-    fetch(`${API_BASE}/api/briefs/${briefId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Could not load brief.");
-        hydrateBrief(data);
-      })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, token]);
-
-  const handleAuthSuccess = (newToken, loggedInUser) => {
+  // Auth handlers
+  const handleAuthSuccess = (newToken, newUser) => {
     localStorage.setItem(TOKEN_KEY, newToken);
     setToken(newToken);
-    setUser(loggedInUser);
-    setBriefScope("mine");
+    setUser(newUser);
+    setView("dashboard");
     setError("");
+    showToast(`Welcome back, ${newUser.name || "there"}!`);
   };
 
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_KEY);
     setToken("");
     setUser(null);
-    setCurrentBriefId(null);
-    setClarifyToken("");
-    setHandoffStatus("draft");
-    setAssignee("");
-    setTeamNotes([]);
-    setScopeChecks([]);
-    setActivityLog([]);
-    setResult(null);
-    setBrief(null);
-    setChecklist([]);
-    setHistoryBriefs([]);
-    setMyBriefsCount(0);
-    setBriefScope("mine");
+    setBriefs([]);
+    resetWorkspace();
+    setProfileOpen(false);
+    setAnalyticsOpen(false);
     setHistoryOpen(false);
-    setRawText("");
-    window.history.replaceState({}, "", window.location.pathname);
+    setView("dashboard");
   };
 
-  const handleScopeChange = (nextScope) => {
-    setBriefScope(nextScope);
-    fetchHistory(token, nextScope);
+  // Profile update handler (PUT /api/auth/profile)
+  const handleSaveProfile = async ({ name, jobTitle, teamCode }) => {
+    const res = await fetch(`${API_BASE}/api/auth/profile`, {
+      method: "PUT",
+      headers: authHeaders(),
+      body: JSON.stringify({ name, jobTitle, teamCode }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || data.message || "Failed to update profile");
+    }
+
+    const updatedUser = data.user || data;
+    const prevTeam = (user?.teamCode || "").toUpperCase();
+    const nextTeam = (updatedUser?.teamCode || "").toUpperCase();
+
+    setUser(updatedUser);
+    showToast("Profile updated!");
+
+    if (prevTeam !== nextTeam) {
+      await fetchBriefs(historyScope);
+    }
+
+    return updatedUser;
   };
 
-  const handleSaveTeamCode = async (newCode) => {
+  // Team code quick-update (used by HistoryDrawer)
+  const handleUpdateTeamCode = async (newTeamCode) => {
     try {
       const res = await fetch(`${API_BASE}/api/auth/team`, {
         method: "PUT",
         headers: authHeaders(),
-        body: JSON.stringify({ teamCode: newCode }),
+        body: JSON.stringify({ teamCode: newTeamCode }),
       });
-      if (!res.ok) return;
-      const data = await res.json();
-      setUser(data.user);
-      if (briefScope === "team") fetchHistory(token, "team");
-    } catch {
-      // Keep existing code
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Could not update team code");
+      setUser(data.user || data);
+      showToast("Team code updated!");
+      await fetchBriefs("team");
+    } catch (err) {
+      showToast(err.message, "error");
     }
   };
 
-  const handleAnalyze = async () => {
+  const resetWorkspace = () => {
+    setActiveBriefId(null);
+    setClarifyLinkToken("");
+    setRawText("");
+    setProjectType("General Web App");
+    setAnalysis(null);
+    setStatus("draft");
+    setAssignee("");
+    setTeamNotes([]);
+    setScopeChecks([]);
+    setActivityLog([]);
+    setActiveQuote("");
     setError("");
-    setShareNotice(null);
-    setActiveQuote(null);
-    setLoading(true);
-    setSlowWarning(false);
-    const timer = setTimeout(() => setSlowWarning(true), 5000);
+  };
+
+  const hydrateBrief = (doc) => {
+    setActiveBriefId(doc._id || doc.id || null);
+    setClarifyLinkToken(doc.clarifyToken || "");
+    setRawText(doc.rawText || "");
+    setProjectType(doc.projectType || "General Web App");
+    setStatus(doc.status || "draft");
+    setAssignee(doc.assignee || "");
+    setTeamNotes(doc.teamNotes || []);
+    setScopeChecks(doc.scopeChecks || []);
+    setActivityLog(doc.activityLog || []);
+    setActiveQuote("");
+    setAnalysis({
+      confirmed: doc.confirmed || [],
+      unclear: doc.unclear || [],
+      missing: doc.missing || [],
+      questions: doc.questions || [],
+      checklist: doc.checklist || [],
+      brief: doc.brief || { summary: "", fields: {} },
+      verificationSummary: doc.verificationSummary || null,
+    });
+  };
+
+  // Analyze raw client request via backend Gemini + evidence check pipeline
+  const handleAnalyze = async (text, selectedProjectType) => {
+    const cleanText = (text || "").trim();
+    if (cleanText.length < 10) {
+      setError("Please paste at least 10 characters of the client request.");
+      return;
+    }
+
+    setAnalyzing(true);
+    setError("");
+    setActiveQuote("");
 
     try {
       const res = await fetch(`${API_BASE}/api/analyze`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ rawText, projectType }),
+        body: JSON.stringify({
+          rawText: cleanText,
+          projectType: selectedProjectType || projectType,
+        }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to analyze request.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Analysis failed. Please try again.");
+      }
 
-      const initialChecklist = (data.checklist || []).map((item) => ({
-        ...item,
-        checked: item.status === "confirmed",
-      }));
-
-      setResult(data);
-      setBrief(data.brief);
-      setChecklist(initialChecklist);
-      setCurrentBriefId(null);
-      setClarifyToken("");
-      setHandoffStatus("draft");
-      setAssignee(user?.name || "");
+      setRawText(cleanText);
+      setProjectType(selectedProjectType || projectType);
+      setActiveBriefId(null);
+      setClarifyLinkToken("");
+      setStatus("draft");
       setTeamNotes([]);
       setScopeChecks([]);
       setActivityLog([]);
-
-      if (serverHealth.database === "connected") {
-        try {
-          const saveRes = await fetch(`${API_BASE}/api/briefs`, {
-            method: "POST",
-            headers: authHeaders(),
-            body: JSON.stringify({
-              rawText: data.rawText,
-              projectType,
-              status: "draft",
-              assignee: user?.name || "",
-              confirmed: data.confirmed,
-              unclear: data.unclear,
-              missing: data.missing,
-              questions: data.questions,
-              checklist: initialChecklist,
-              brief: data.brief,
-              verificationSummary: data.verificationSummary,
-            }),
-          });
-          if (saveRes.ok) {
-            const saved = await saveRes.json();
-            setCurrentBriefId(saved.id);
-            setClarifyToken(saved.clarifyToken || "");
-            setActivityLog(saved.activityLog || []);
-            setShareNotice({
-              type: "success",
-              text: user?.teamCode
-                ? `Auto-saved & shared with team ${user.teamCode}.`
-                : "Auto-saved to My Briefs in MongoDB Atlas.",
-            });
-            window.history.replaceState({}, "", `${window.location.pathname}?brief=${saved.id}`);
-            fetchHistory(token, briefScope);
-            if (briefScope !== "mine") setMyBriefsCount((c) => c + 1);
-          }
-        } catch {
-          // Analysis still displays if auto-save fails
-        }
-      }
+      setAnalysis(data);
+      setView("workspace");
+      showToast("Brief analyzed & quotes verified!");
     } catch (err) {
-      setError(err.message || "Could not connect to backend.");
+      setError(err.message || "Failed to analyze request.");
+      showToast(err.message || "Analysis failed", "error");
     } finally {
-      clearTimeout(timer);
-      setLoading(false);
-      setSlowWarning(false);
+      setAnalyzing(false);
     }
   };
 
-  const handleToggleChecklist = (index) => {
-    setChecklist((prev) =>
-      prev.map((item, i) => (i === index ? { ...item, checked: !item.checked } : item))
-    );
-  };
-
-  const handleApplyToBrief = (question) => {
-    if (!brief || !question?.answer?.trim()) return;
-    const keywords = `${question.gap} ${question.text}`
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 3);
-
-    let bestIdx = -1;
-    let bestScore = 0;
-
-    brief.fields.forEach((field, idx) => {
-      const labelLower = field.label.toLowerCase();
-      let score = 0;
-      for (const kw of keywords) {
-        if (labelLower.includes(kw)) score += 2;
-      }
-      if (field.value.toLowerCase().includes("to be confirmed") && score > 0) score += 1;
-      if (score > bestScore) {
-        bestScore = score;
-        bestIdx = idx;
-      }
-    });
-
-    if (bestIdx !== -1) {
-      setBrief({
-        ...brief,
-        fields: brief.fields.map((f, i) =>
-          i === bestIdx ? { ...f, value: question.answer.trim() } : f
-        ),
-      });
-    } else {
-      const label = (question.gap || "Client Clarification").replace(/\.$/, "");
-      setBrief({
-        ...brief,
-        fields: [...brief.fields, { label, value: question.answer.trim() }],
-      });
-    }
-
-    setShareNotice({
-      type: "success",
-      text: "Client reply applied to your brief! Click Save & Share to save changes.",
-    });
-  };
-
-  const handleStatusChange = async (nextStatus) => {
-    setHandoffStatus(nextStatus);
-    if (!currentBriefId) return;
-    const res = await fetch(`${API_BASE}/api/briefs/${currentBriefId}`, {
-      method: "PUT",
-      headers: authHeaders(),
-      body: JSON.stringify({ status: nextStatus }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setActivityLog(data.activityLog || []);
-      fetchHistory(token, briefScope);
-    }
-  };
-
-  const handleAddNote = async (text) => {
-    if (!currentBriefId) return false;
-    const res = await fetch(`${API_BASE}/api/briefs/${currentBriefId}/notes`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ text }),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    setTeamNotes(data.teamNotes || []);
-    setActivityLog(data.activityLog || []);
-    return true;
-  };
-
-  const handleSaveAnswer = async (index, answer) => {
-    if (!currentBriefId) return false;
-    const res = await fetch(`${API_BASE}/api/briefs/${currentBriefId}/questions/${index}`, {
-      method: "PUT",
-      headers: authHeaders(),
-      body: JSON.stringify({ answer }),
-    });
-    if (!res.ok) return false;
-    const data = await res.json();
-    setResult((prev) => (prev ? { ...prev, questions: data.questions } : prev));
-    setActivityLog(data.activityLog || []);
-    return true;
-  };
-
-  const handleRunScopeCheck = async (newMessage) => {
-    if (!currentBriefId) return "Save this brief first.";
-    const res = await fetch(`${API_BASE}/api/briefs/${currentBriefId}/scope-check`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ newMessage }),
-    });
-    const data = await res.json();
-    if (!res.ok) return data.error || "Could not check scope changes.";
-    setScopeChecks(data.scopeChecks || []);
-    setActivityLog(data.activityLog || []);
-    return null;
-  };
-
-  const handleSaveShare = async () => {
-    if (!result || !brief) return;
+  // Save current brief (create new or update existing)
+  const handleSaveBrief = async (overrides = {}) => {
+    if (!analysis) return null;
     setSaving(true);
-    setShareNotice(null);
+    setError("");
+
+    const payload = {
+      rawText,
+      projectType,
+      status: overrides.status ?? status,
+      assignee: overrides.assignee ?? assignee,
+      confirmed: overrides.confirmed ?? analysis.confirmed,
+      unclear: overrides.unclear ?? analysis.unclear,
+      missing: overrides.missing ?? analysis.missing,
+      questions: overrides.questions ?? analysis.questions,
+      checklist: overrides.checklist ?? analysis.checklist,
+      brief: overrides.brief ?? analysis.brief,
+      verificationSummary:
+        overrides.verificationSummary ?? analysis.verificationSummary,
+    };
 
     try {
-      let id = currentBriefId;
-      if (id) {
-        const res = await fetch(`${API_BASE}/api/briefs/${id}`, {
-          method: "PUT",
-          headers: authHeaders(),
-          body: JSON.stringify({ checklist, brief, status: handoffStatus, assignee }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Could not update brief.");
-        setActivityLog(data.activityLog || []);
-      } else {
-        const res = await fetch(`${API_BASE}/api/briefs`, {
-          method: "POST",
-          headers: authHeaders(),
-          body: JSON.stringify({
-            rawText: result.rawText,
-            projectType,
-            status: handoffStatus,
-            assignee,
-            confirmed: result.confirmed,
-            unclear: result.unclear,
-            missing: result.missing,
-            questions: result.questions,
-            checklist,
-            brief,
-            verificationSummary: result.verificationSummary,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Could not save brief.");
-        id = data.id;
-        setCurrentBriefId(id);
-        setClarifyToken(data.clarifyToken || "");
-        setActivityLog(data.activityLog || []);
-      }
+      const isExisting = Boolean(activeBriefId);
+      const url = isExisting
+        ? `${API_BASE}/api/briefs/${activeBriefId}`
+        : `${API_BASE}/api/briefs`;
+      const res = await fetch(url, {
+        method: isExisting ? "PUT" : "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save brief");
 
-      const shareUrl = `${window.location.origin}${window.location.pathname}?brief=${id}`;
-      window.history.replaceState({}, "", shareUrl);
-      await navigator.clipboard?.writeText(shareUrl).catch(() => {});
-      fetchHistory(token, briefScope);
-      setShareNotice({ type: "success", text: "Changes saved! Link copied to your clipboard." });
+      const saved = data.brief || data;
+      hydrateBrief(saved);
+      await fetchBriefs(historyScope);
+      showToast(isExisting ? "Changes saved!" : "Brief saved to library!");
+      return saved;
     } catch (err) {
-      setShareNotice({ type: "info", text: err.message || "Could not save right now." });
+      setError(err.message);
+      showToast(err.message, "error");
+      return null;
     } finally {
       setSaving(false);
     }
   };
 
-  const openHistory = () => {
-    setHistoryOpen(true);
-    fetchHistory(token, briefScope);
-  };
+  // Open existing brief from dashboard or library drawer
+  const handleOpenBrief = async (briefOrId) => {
+    const id = typeof briefOrId === "string" ? briefOrId : briefOrId?._id || briefOrId?.id;
+    if (!id) return;
 
-  const loadFromHistory = async (id) => {
-    setError("");
-    setShareNotice(null);
-    setActiveQuote(null);
-    setHistoryOpen(false);
-    setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/briefs/${id}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not load brief.");
-      hydrateBrief(data);
-      window.history.replaceState({}, "", `${window.location.pathname}?brief=${id}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to load brief");
+      hydrateBrief(data.brief || data);
+      setHistoryOpen(false);
+      setView("workspace");
     } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+      showToast(err.message, "error");
     }
   };
 
-  const deleteFromHistory = async (id) => {
-    const res = await fetch(`${API_BASE}/api/briefs/${id}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      setHistoryBriefs((prev) => prev.filter((b) => b.id !== id));
-      setMyBriefsCount((c) => Math.max(0, c - 1));
-      if (currentBriefId === id) setCurrentBriefId(null);
+  // Delete brief
+  const handleDeleteBrief = async (id) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/briefs/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to delete brief");
+
+      setBriefs((prev) => prev.filter((b) => (b._id || b.id) !== id));
+      if (activeBriefId === id) {
+        resetWorkspace();
+        setView("dashboard");
+      }
+      showToast("Brief deleted");
+    } catch (err) {
+      showToast(err.message, "error");
     }
   };
 
-  const handleReset = () => {
-    setCurrentBriefId(null);
-    setClarifyToken("");
-    setHandoffStatus("draft");
-    setAssignee("");
-    setTeamNotes([]);
-    setScopeChecks([]);
-    setActivityLog([]);
-    setRawText("");
-    setProjectType("auto");
-    setResult(null);
-    setBrief(null);
-    setChecklist([]);
-    setActiveQuote(null);
-    setError("");
-    setShareNotice(null);
-    window.history.replaceState({}, "", window.location.pathname);
-    fetchHistory(token, briefScope);
+  // Update checklist / brief fields / status / assignee
+  const handleChecklistToggle = async (nextChecklist) => {
+    setAnalysis((prev) => (prev ? { ...prev, checklist: nextChecklist } : prev));
+    if (activeBriefId) {
+      await handleSaveBrief({ checklist: nextChecklist });
+    }
+  };
+
+  const handleBriefUpdate = async (nextBrief) => {
+    setAnalysis((prev) => (prev ? { ...prev, brief: nextBrief } : prev));
+    if (activeBriefId) {
+      await handleSaveBrief({ brief: nextBrief });
+    }
+  };
+
+  const handleStatusChange = async (nextStatus) => {
+    setStatus(nextStatus);
+    if (activeBriefId) {
+      await handleSaveBrief({ status: nextStatus });
+    }
+  };
+
+  const handleAssigneeChange = async (nextAssignee) => {
+    setAssignee(nextAssignee);
+    if (activeBriefId) {
+      await handleSaveBrief({ assignee: nextAssignee });
+    }
+  };
+
+  // Client Response Tracker (PUT /api/briefs/:id/questions/:index)
+  const handleSaveQuestionAnswer = async (index, answer) => {
+    if (!analysis) return;
+
+    const updatedQuestions = (analysis.questions || []).map((q, i) =>
+      i === index
+        ? {
+            ...q,
+            answer,
+            answeredBy: user?.name || "Team",
+            answeredAt: new Date().toISOString(),
+          }
+        : q
+    );
+    setAnalysis((prev) => ({ ...prev, questions: updatedQuestions }));
+
+    if (!activeBriefId) {
+      showToast("Save brief first to persist replies", "error");
+      return;
+    }
+
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/briefs/${activeBriefId}/questions/${index}`,
+        {
+          method: "PUT",
+          headers: authHeaders(),
+          body: JSON.stringify({ answer }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save answer");
+      hydrateBrief(data.brief || data);
+      showToast("Client answer saved!");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  // Team note (POST /api/briefs/:id/notes)
+  const handleAddTeamNote = async (text) => {
+    if (!activeBriefId || !text.trim()) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/briefs/${activeBriefId}/notes`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ text: text.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to add note");
+      hydrateBrief(data.brief || data);
+      showToast("Note added");
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
+
+  // Scope Change Detector (POST /api/briefs/:id/scope-check)
+  const handleRunScopeCheck = async (followUpText) => {
+    if (!activeBriefId) {
+      showToast("Save the brief first to run scope checks", "error");
+      return null;
+    }
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/briefs/${activeBriefId}/scope-check`,
+        {
+          method: "POST",
+          headers: authHeaders(),
+          body: JSON.stringify({ followUpText }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Scope check failed");
+      if (data.brief) hydrateBrief(data.brief);
+      showToast("Scope check complete!");
+      return data.scopeCheck || data;
+    } catch (err) {
+      showToast(err.message, "error");
+      return null;
+    }
   };
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#0B1221] flex items-center justify-center text-white text-sm">
-        Loading BriefReady...
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-950 text-slate-300 gap-3">
+        <Loader2 className="w-7 h-7 animate-spin text-blue-400" />
+        <p className="text-sm">Loading BriefReady...</p>
       </div>
     );
   }
 
-  if (!user) {
+  if (!user || !token) {
     return <AuthPage apiBase={API_BASE} onAuthSuccess={handleAuthSuccess} />;
   }
 
-  const totalItems =
-    (result?.confirmed?.length || 0) +
-    (result?.unclear?.length || 0) +
-    (result?.missing?.length || 0);
-  const completeness =
-    totalItems > 0 ? Math.round(((result?.confirmed?.length || 0) / totalItems) * 100) : 0;
-  const estimate = result ? computeEstimate(result) : null;
+  const clarifyUrl = clarifyLinkToken
+    ? `${window.location.origin}?clarify=${clarifyLinkToken}`
+    : "";
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="bg-[#0B1221] text-white border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={handleReset} className="text-left cursor-pointer">
-            <p className="text-[10px] font-bold tracking-widest uppercase text-blue-400">
-              Clarity Before Development
-            </p>
-            <h1 className="text-xl font-bold tracking-tight">BriefReady</h1>
+    <div className="min-h-screen text-slate-100 flex flex-col">
+      {/* Sticky SaaS Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          {/* Brand */}
+          <button
+            type="button"
+            onClick={() => setView("dashboard")}
+            className="flex items-center gap-2.5 group text-left"
+          >
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-blue-500/20 group-hover:scale-105 transition-transform">
+              <Sparkles className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-tight text-white leading-none">
+                BriefReady
+              </div>
+              <div className="text-[11px] text-slate-400 leading-tight mt-0.5 hidden sm:block">
+                Clarity Before Development
+              </div>
+            </div>
           </button>
 
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-800 text-slate-200 border border-slate-700">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  serverHealth.status === "ok" ? "bg-emerald-400" : "bg-red-400"
-                }`}
-              />
-              {serverHealth.status === "ok"
-                ? `${user.name}${user.teamCode ? ` · ${user.teamCode}` : ""}`
-                : "API Offline"}
-            </span>
+          {/* Primary Navigation */}
+          <nav className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setView("dashboard")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                view === "dashboard"
+                  ? "bg-blue-500/15 text-blue-300 border border-blue-500/30"
+                  : "text-slate-300 hover:bg-slate-800/80 border border-transparent"
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Dashboard</span>
+            </button>
 
             <button
               type="button"
               onClick={() => {
-                setAnalyticsOpen(true);
-                fetchAnalytics(analyticsScope);
+                if (view !== "workspace") setView("workspace");
+                else {
+                  resetWorkspace();
+                }
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition cursor-pointer"
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                view === "workspace"
+                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                  : "text-slate-300 hover:bg-slate-800/80 border border-transparent"
+              }`}
             >
-              <BarChart3 className="w-3.5 h-3.5 text-blue-400" />
-              Analytics
+              <FilePlus2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {view === "workspace" && analysis ? "New Brief" : "Workspace"}
+              </span>
             </button>
 
             <button
               type="button"
-              onClick={openHistory}
-              className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition cursor-pointer"
+              onClick={() => setAnalyticsOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800/80 border border-transparent transition-colors"
+              title="Analytics"
             >
-              <History className="w-3.5 h-3.5" />
-              Briefs
-              <span className="ml-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-blue-600 text-white">
-                {myBriefsCount}
-              </span>
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Analytics</span>
             </button>
 
-            {result && (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Dashboard
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800/80 border border-transparent transition-colors"
+              title="Brief Library"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Library</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-800 mx-1 hidden sm:block" />
+
+            {/* Clickable User Profile Badge */}
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 transition-colors"
+              title="Open Profile"
+            >
+              <span className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-500 to-emerald-500 text-[11px] font-bold text-white flex items-center justify-center">
+                {getInitials(user.name)}
+              </span>
+              <span className="text-xs font-medium text-slate-200 max-w-[110px] truncate hidden sm:inline">
+                {user.name || user.email}
+              </span>
+            </button>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-red-600/20 hover:bg-red-600/30 text-red-200 border border-red-500/30 transition cursor-pointer"
+              className="p-2 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/10 transition-colors"
+              title="Sign out"
+              aria-label="Sign out"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              Logout
+              <LogOut className="w-4 h-4" />
             </button>
-          </div>
+          </nav>
         </div>
       </header>
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-5 flex-1">
-        <InputBar
-          rawText={rawText}
-          setRawText={setRawText}
-          projectType={projectType}
-          setProjectType={setProjectType}
-          onAnalyze={handleAnalyze}
-          loading={loading}
-          slowWarning={slowWarning}
-          error={error}
-        />
-
-        {!result && !loading && (
+      {/* Main Content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        {view === "dashboard" ? (
           <DashboardHome
             user={user}
-            briefs={historyBriefs}
-            loading={historyLoading}
-            scope={briefScope}
-            onScopeChange={handleScopeChange}
-            onOpenBrief={loadFromHistory}
-            onDeleteBrief={deleteFromHistory}
-            onOpenAnalytics={() => {
-              setAnalyticsOpen(true);
-              fetchAnalytics(analyticsScope);
+            briefs={briefs}
+            loading={briefsLoading}
+            scope={historyScope}
+            onScopeChange={setHistoryScope}
+            onOpenBrief={handleOpenBrief}
+            onDeleteBrief={handleDeleteBrief}
+            onNewBrief={() => {
+              resetWorkspace();
+              setView("workspace");
             }}
+            onOpenAnalytics={() => setAnalyticsOpen(true)}
+            onOpenProfile={() => setProfileOpen(true)}
           />
-        )}
+        ) : (
+          <div className="space-y-5 animate-fade-up">
+            {/* Input Bar */}
+            <InputBar
+              rawText={rawText}
+              onRawTextChange={setRawText}
+              projectType={projectType}
+              onProjectTypeChange={setProjectType}
+              onAnalyze={handleAnalyze}
+              loading={analyzing}
+              error={error}
+            />
 
-        {result && brief && (
-          <TeamHandoffBar
-            status={handoffStatus}
-            onStatusChange={handleStatusChange}
-            assignee={assignee}
-            onAssigneeChange={setAssignee}
-            teamNotes={teamNotes}
-            onAddNote={handleAddNote}
-            canSaveNotes={Boolean(currentBriefId)}
-          />
-        )}
+            {/* Team Handoff Bar */}
+            {analysis && (
+              <TeamHandoffBar
+                status={status}
+                assignee={assignee}
+                teamNotes={teamNotes}
+                saving={saving}
+                isSaved={Boolean(activeBriefId)}
+                onStatusChange={handleStatusChange}
+                onAssigneeChange={handleAssigneeChange}
+                onAddNote={handleAddTeamNote}
+                onSaveBrief={() => handleSaveBrief()}
+              />
+            )}
 
-        {result && brief && estimate && (
-          <div className="bg-white border border-slate-200/90 rounded-2xl px-5 py-3.5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-            <div className="flex-1 min-w-[200px]">
-              <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
-                <span className="text-slate-600">Requirement Completeness</span>
-                <span className="text-slate-900">{completeness}%</span>
+            {/* 3-Pane Workspace */}
+            {analysis && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="lg:col-span-4">
+                  <RequestPane
+                    rawText={rawText}
+                    confirmed={analysis.confirmed}
+                    unclear={analysis.unclear}
+                    activeQuote={activeQuote}
+                    checklist={analysis.checklist}
+                    onChecklistChange={handleChecklistToggle}
+                  />
+                </div>
+
+                <div className="lg:col-span-4">
+                  <ReviewPane
+                    confirmed={analysis.confirmed}
+                    unclear={analysis.unclear}
+                    missing={analysis.missing}
+                    questions={analysis.questions}
+                    verificationSummary={analysis.verificationSummary}
+                    activeQuote={activeQuote}
+                    onSelectQuote={setActiveQuote}
+                    onSaveAnswer={handleSaveQuestionAnswer}
+                    onApplyReplyToBrief={(text) => {
+                      const updated = {
+                        ...analysis.brief,
+                        summary: `${analysis.brief?.summary || ""}\n\nClient Clarification: ${text}`.trim(),
+                      };
+                      handleBriefUpdate(updated);
+                      showToast("Reply applied to brief!");
+                    }}
+                  />
+                </div>
+
+                <div className="lg:col-span-4">
+                  <BriefPane
+                    brief={analysis.brief}
+                    confirmed={analysis.confirmed}
+                    unclear={analysis.unclear}
+                    missing={analysis.missing}
+                    questions={analysis.questions}
+                    projectType={projectType}
+                    clarifyUrl={clarifyUrl}
+                    saving={saving}
+                    isSaved={Boolean(activeBriefId)}
+                    onBriefChange={handleBriefUpdate}
+                    onSave={() => handleSaveBrief()}
+                    onNotify={showToast}
+                  />
+                </div>
               </div>
-              <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    completeness >= 75 ? "bg-emerald-500" : completeness >= 40 ? "bg-amber-500" : "bg-red-500"
-                  }`}
-                  style={{ width: `${completeness}%` }}
-                />
-              </div>
-            </div>
+            )}
 
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-semibold">
-                <Gauge className="w-3.5 h-3.5 text-blue-600" />
-                {estimate.size} · {estimate.sprints}
-              </span>
-              <span
-                className={`px-2.5 py-1 rounded-full font-semibold ${
-                  estimate.risk === "High"
-                    ? "bg-red-100 text-red-800"
-                    : estimate.risk === "Medium"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-emerald-100 text-emerald-800"
-                }`}
-              >
-                {estimate.risk} Scope Risk
-              </span>
-            </div>
+            {/* Scope Change Detector & Activity History */}
+            {analysis && (
+              <ScopeAndActivityPanel
+                briefId={activeBriefId}
+                scopeChecks={scopeChecks}
+                activityLog={activityLog}
+                onRunScopeCheck={handleRunScopeCheck}
+              />
+            )}
           </div>
-        )}
-
-        {result && brief && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-            <RequestPane
-              rawText={result.rawText}
-              confirmed={result.confirmed}
-              unclear={result.unclear}
-              checklist={checklist}
-              activeQuote={activeQuote}
-              onToggleChecklist={handleToggleChecklist}
-            />
-            <ReviewPane
-              confirmed={result.confirmed}
-              unclear={result.unclear}
-              missing={result.missing}
-              questions={result.questions}
-              verificationSummary={result.verificationSummary}
-              activeQuote={activeQuote}
-              onSelectQuote={setActiveQuote}
-              onSaveAnswer={handleSaveAnswer}
-              onApplyToBrief={handleApplyToBrief}
-              canSaveAnswers={Boolean(currentBriefId)}
-            />
-            <BriefPane
-              brief={brief}
-              setBrief={setBrief}
-              checklist={checklist}
-              clarifyToken={clarifyToken}
-              onSaveShare={handleSaveShare}
-              saving={saving}
-              shareNotice={shareNotice}
-            />
-          </div>
-        )}
-
-        {result && brief && (
-          <ScopeAndActivityPanel
-            scopeChecks={scopeChecks}
-            activityLog={activityLog}
-            onRunScopeCheck={handleRunScopeCheck}
-            canUseServer={Boolean(currentBriefId)}
-          />
         )}
       </main>
 
+      {/* Slide-over Library Drawer */}
       <HistoryDrawer
-        open={historyOpen}
+        isOpen={historyOpen}
         onClose={() => setHistoryOpen(false)}
-        briefs={historyBriefs}
-        loading={historyLoading}
-        scope={briefScope}
-        onScopeChange={handleScopeChange}
+        briefs={briefs}
+        loading={briefsLoading}
+        scope={historyScope}
+        onScopeChange={setHistoryScope}
         teamCode={user.teamCode || ""}
-        onSaveTeamCode={handleSaveTeamCode}
-        onLoadBrief={loadFromHistory}
-        onDeleteBrief={deleteFromHistory}
+        onUpdateTeamCode={handleUpdateTeamCode}
+        onLoadBrief={handleOpenBrief}
+        onDeleteBrief={handleDeleteBrief}
+        activeBriefId={activeBriefId}
       />
 
+      {/* Analytics Modal */}
       <AnalyticsModal
-        open={analyticsOpen}
+        isOpen={analyticsOpen}
         onClose={() => setAnalyticsOpen(false)}
-        stats={analyticsStats}
-        loading={analyticsLoading}
-        scope={analyticsScope}
-        onScopeChange={fetchAnalytics}
+        apiBase={API_BASE}
+        token={token}
+        initialScope={historyScope}
       />
+
+      {/* Profile Modal */}
+      <ProfileModal
+        isOpen={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        user={user}
+        briefsCount={briefs.length}
+        onSaveProfile={handleSaveProfile}
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-medium shadow-2xl backdrop-blur-md no-print ${
+            toast.type === "error"
+              ? "bg-rose-950/90 border-rose-500/40 text-rose-200"
+              : "bg-emerald-950/90 border-emerald-500/40 text-emerald-200"
+          }`}
+        >
+          {toast.type === "error" ? (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   );
 }

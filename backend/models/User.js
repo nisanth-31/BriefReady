@@ -12,6 +12,7 @@ const UserSchema = new mongoose.Schema(
     },
     passwordHash: { type: String, required: true },
     role: { type: String, enum: ["user", "judge"], default: "user" },
+    jobTitle: { type: String, default: "Developer", trim: true, maxlength: 60 },
     teamCode: {
       type: String,
       default: "",
