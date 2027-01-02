@@ -189,7 +189,7 @@ export default function InputBar({
 
         <button
           type="button"
-          onClick={onAnalyze}
+          onClick={() => onAnalyze && onAnalyze(rawText)}
           disabled={loading || rawText.trim().length < 10}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm transition cursor-pointer"
         >
