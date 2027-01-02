@@ -30,19 +30,35 @@ async function copyTextSafely(text) {
 export default function BriefPane({
   brief,
   setBrief,
-  checklist,
+  onBriefChange,
+  checklist = [],
   clarifyToken,
+  clarifyUrl,
   onSaveShare,
-  saving,
+  onSave,
+  saving = false,
   shareNotice,
+  onNotify,
 }) {
+  const updateBrief = setBrief || onBriefChange;
+  const saveHandler = onSaveShare || onSave;
+  const resolvedClarifyUrl =
+    clarifyUrl ||
+    (clarifyToken
+      ? `${window.location.origin}${window.location.pathname}?clarify=${clarifyToken}`
+      : "");
+
   const [template, setTemplate] = useState("proposal");
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const safeSummary = brief?.summary || "";
+  const safeFields = brief?.fields || [];
+
   const handleFieldChange = (index, value) => {
-    const updated = brief.fields.map((f, i) => (i === index ? { ...f, value } : f));
-    setBrief({ ...brief, fields: updated });
+    if (!updateBrief || !brief) return;
+    const updated = safeFields.map((f, i) => (i === index ? { ...f, value } : f));
+    updateBrief({ ...brief, fields: updated });
   };
 
   const formatMarkdown = () => {
@@ -51,10 +67,10 @@ export default function BriefPane({
         "# Internal Dev Specification",
         "",
         "## Scope Summary",
-        brief.summary,
+        safeSummary,
         "",
         "## Confirmed & Open Parameters",
-        ...brief.fields.map((f) => `- \`${f.label}\`: ${f.value}`),
+        ...safeFields.map((f) => `- \`${f.label}\`: ${f.value}`),
         "",
         "## Engineering Checklist",
         ...checklist.map(
@@ -70,10 +86,10 @@ export default function BriefPane({
       return [
         "# Client Scope Sign-Off Sheet",
         "",
-        `> ${brief.summary}`,
+        `> ${safeSummary}`,
         "",
         "## Agreed Scope & Open Items",
-        ...brief.fields.map((f) => `- **${f.label}:** ${f.value}`),
+        ...safeFields.map((f) => `- **${f.label}:** ${f.value}`),
         "",
         "## Deliverables Confirmation",
         ...checklist.map((item) => `- [${item.checked ? "x" : " "}] ${item.label}`),
@@ -86,10 +102,10 @@ export default function BriefPane({
       "# Project Proposal Brief",
       "",
       "## Summary",
-      brief.summary,
+      safeSummary,
       "",
       "## Project Details",
-      ...brief.fields.map((f) => `- **${f.label}:** ${f.value}`),
+      ...safeFields.map((f) => `- **${f.label}:** ${f.value}`),
       "",
       "## Deliverables Checklist",
       ...checklist.map(
@@ -107,6 +123,7 @@ export default function BriefPane({
     const ok = await copyTextSafely(formatMarkdown());
     if (ok) {
       setCopied(true);
+      if (onNotify) onNotify("Brief copied to clipboard!", "success");
       setTimeout(() => setCopied(false), 2000);
     }
   };
@@ -120,16 +137,15 @@ export default function BriefPane({
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    // Delay revoke so mobile/Safari finishes starting the download
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleCopyClarifyLink = async () => {
-    if (!clarifyToken) return;
-    const url = `${window.location.origin}${window.location.pathname}?clarify=${clarifyToken}`;
-    const ok = await copyTextSafely(url);
+    if (!resolvedClarifyUrl) return;
+    const ok = await copyTextSafely(resolvedClarifyUrl);
     if (ok) {
       setCopiedLink(true);
+      if (onNotify) onNotify("Client clarification link copied!", "success");
       setTimeout(() => setCopiedLink(false), 2000);
     }
   };
@@ -169,16 +185,16 @@ export default function BriefPane({
       <div>
         <label className="block text-xs font-semibold text-slate-600 mb-1">Summary</label>
         <textarea
-          value={brief.summary}
-          onChange={(e) => setBrief({ ...brief, summary: e.target.value })}
+          value={safeSummary}
+          onChange={(e) => updateBrief && updateBrief({ ...brief, summary: e.target.value })}
           rows={3}
           className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 resize-y"
         />
       </div>
 
       <div className="space-y-3">
-        {brief.fields.map((field, idx) => {
-          const isTbd = field.value.trim().toLowerCase().includes("to be confirmed");
+        {safeFields.map((field, idx) => {
+          const isTbd = (field.value || "").trim().toLowerCase().includes("to be confirmed");
           return (
             <div key={idx}>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -186,7 +202,7 @@ export default function BriefPane({
               </label>
               <input
                 type="text"
-                value={field.value}
+                value={field.value || ""}
                 onChange={(e) => handleFieldChange(idx, e.target.value)}
                 className={`w-full rounded-xl border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30 transition ${
                   isTbd
@@ -200,7 +216,7 @@ export default function BriefPane({
       </div>
 
       {/* Public Client Clarification Link */}
-      {clarifyToken && (
+      {resolvedClarifyUrl && (
         <button
           type="button"
           onClick={handleCopyClarifyLink}
@@ -231,7 +247,7 @@ export default function BriefPane({
         </button>
         <button
           type="button"
-          onClick={onSaveShare}
+          onClick={() => saveHandler && saveHandler()}
           disabled={saving}
           className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white transition cursor-pointer ml-auto"
         >

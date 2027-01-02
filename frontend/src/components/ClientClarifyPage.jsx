@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Send, ShieldCheck } from "lucide-react";
 
-export default function ClientClarifyPage({ apiBase, clarifyToken }) {
+export default function ClientClarifyPage({ apiBase, clarifyToken, token }) {
+  const resolvedToken = clarifyToken || token;
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [summary, setSummary] = useState("");
@@ -12,7 +14,13 @@ export default function ClientClarifyPage({ apiBase, clarifyToken }) {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    fetch(`${apiBase}/api/public/clarify/${clarifyToken}`)
+    if (!resolvedToken) {
+      setError("Invalid or missing clarification link.");
+      setLoading(false);
+      return;
+    }
+
+    fetch(`${apiBase}/api/public/clarify/${resolvedToken}`)
       .then(async (res) => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Invalid clarification link.");
@@ -22,14 +30,15 @@ export default function ClientClarifyPage({ apiBase, clarifyToken }) {
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [apiBase, clarifyToken]);
+  }, [apiBase, resolvedToken]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!resolvedToken) return;
     setSubmitting(true);
     setError("");
     try {
-      const res = await fetch(`${apiBase}/api/public/clarify/${clarifyToken}/answers`, {
+      const res = await fetch(`${apiBase}/api/public/clarify/${resolvedToken}/answers`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clientName, answers }),
@@ -90,7 +99,7 @@ export default function ClientClarifyPage({ apiBase, clarifyToken }) {
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="e.g. Priya"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                 />
               </div>
 
@@ -112,14 +121,14 @@ export default function ClientClarifyPage({ apiBase, clarifyToken }) {
                       setAnswers(next);
                     }}
                     placeholder="Type your answer here..."
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                   />
                 </div>
               ))}
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !resolvedToken}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-sm font-semibold transition cursor-pointer"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

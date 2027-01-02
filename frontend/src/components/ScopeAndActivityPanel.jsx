@@ -8,11 +8,13 @@ const IMPACT_STYLE = {
 };
 
 export default function ScopeAndActivityPanel({
-  scopeChecks,
-  activityLog,
+  scopeChecks = [],
+  activityLog = [],
   onRunScopeCheck,
   canUseServer,
+  briefId,
 }) {
+  const allowServer = typeof canUseServer === "boolean" ? canUseServer : Boolean(briefId);
   const [tab, setTab] = useState("scope");
   const [newMessage, setNewMessage] = useState("");
   const [checking, setChecking] = useState(false);
@@ -20,7 +22,7 @@ export default function ScopeAndActivityPanel({
 
   const handleCheck = async (e) => {
     e.preventDefault();
-    if (newMessage.trim().length < 10) return;
+    if (newMessage.trim().length < 10 || !onRunScopeCheck) return;
     setError("");
     setChecking(true);
     const err = await onRunScopeCheck(newMessage.trim());
@@ -66,13 +68,13 @@ export default function ScopeAndActivityPanel({
               value={newMessage}
               onChange={(e) => setNewMessage(e.target.value)}
               rows={2}
-              disabled={!canUseServer || checking}
+              disabled={!allowServer || checking}
               placeholder={
-                canUseServer
+                allowServer
                   ? "Paste a new follow-up message from the client (e.g. 'Also add Razorpay payment, admin dashboard, and finish in 1 week')..."
                   : "Save this brief to MongoDB first to run scope checks"
               }
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 disabled:bg-slate-100"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 disabled:bg-slate-100"
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-slate-500">
@@ -80,7 +82,7 @@ export default function ScopeAndActivityPanel({
               </span>
               <button
                 type="submit"
-                disabled={!canUseServer || checking || newMessage.trim().length < 10}
+                disabled={!allowServer || checking || newMessage.trim().length < 10}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white transition cursor-pointer"
               >
                 {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitCompare className="w-3.5 h-3.5" />}

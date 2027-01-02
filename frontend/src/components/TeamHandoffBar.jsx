@@ -16,21 +16,23 @@ const STATUS_OPTIONS = [
 ];
 
 export default function TeamHandoffBar({
-  status,
+  status = "draft",
   onStatusChange,
-  assignee,
+  assignee = "",
   onAssigneeChange,
-  teamNotes,
+  teamNotes = [],
   onAddNote,
   canSaveNotes,
+  isSaved,
 }) {
+  const allowNotes = typeof canSaveNotes === "boolean" ? canSaveNotes : Boolean(isSaved);
   const [notesOpen, setNotesOpen] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleNoteSubmit = async (e) => {
     e.preventDefault();
-    if (!noteText.trim()) return;
+    if (!noteText.trim() || !onAddNote) return;
     setSubmitting(true);
     const ok = await onAddNote(noteText.trim());
     if (ok) setNoteText("");
@@ -49,7 +51,7 @@ export default function TeamHandoffBar({
             <button
               key={opt.id}
               type="button"
-              onClick={() => onStatusChange(opt.id)}
+              onClick={() => onStatusChange && onStatusChange(opt.id)}
               className={`text-xs font-semibold px-3 py-1 rounded-full border transition cursor-pointer ${
                 status === opt.id
                   ? opt.active
@@ -68,10 +70,10 @@ export default function TeamHandoffBar({
             <input
               type="text"
               value={assignee}
-              onChange={(e) => onAssigneeChange(e.target.value)}
+              onChange={(e) => onAssigneeChange && onAssigneeChange(e.target.value)}
               placeholder="Assign owner..."
               aria-label="Assign owner"
-              className="pl-8 pr-3 py-1 text-xs rounded-lg border border-slate-300 bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 w-40"
+              className="pl-8 pr-3 py-1 text-xs rounded-lg border border-slate-300 bg-slate-50/50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 w-40"
             />
           </div>
 
@@ -121,17 +123,17 @@ export default function TeamHandoffBar({
               type="text"
               value={noteText}
               onChange={(e) => setNoteText(e.target.value)}
-              disabled={!canSaveNotes || submitting}
+              disabled={!allowNotes || submitting}
               placeholder={
-                canSaveNotes
+                allowNotes
                   ? "Add an internal note (e.g. Confirm Razorpay vs Stripe before sprint)..."
                   : "Save this brief to MongoDB first to add team notes"
               }
-              className="flex-1 text-xs rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 disabled:bg-slate-100"
+              className="flex-1 text-xs rounded-lg border border-slate-300 px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 disabled:bg-slate-100"
             />
             <button
               type="submit"
-              disabled={!canSaveNotes || submitting || !noteText.trim()}
+              disabled={!allowNotes || submitting || !noteText.trim()}
               className="inline-flex items-center gap-1 text-xs font-semibold px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white transition cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />

@@ -45,7 +45,15 @@ function highlightText(rawText, confirmed, unclear) {
   return segments;
 }
 
-export default function RequestPane({ rawText, confirmed, unclear, checklist, onToggleChecklist }) {
+export default function RequestPane({
+  rawText = "",
+  confirmed = [],
+  unclear = [],
+  checklist = [],
+  onToggleChecklist,
+  onChecklistChange,
+}) {
+  const toggleHandler = onToggleChecklist || onChecklistChange;
   const segments = highlightText(rawText, confirmed, unclear);
 
   return (
@@ -91,7 +99,7 @@ export default function RequestPane({ rawText, confirmed, unclear, checklist, on
             <li key={idx}>
               <button
                 type="button"
-                onClick={() => onToggleChecklist(idx)}
+                onClick={() => toggleHandler && toggleHandler(idx)}
                 className="w-full flex items-start gap-2.5 text-left p-2 rounded-lg hover:bg-slate-50 transition cursor-pointer"
               >
                 {item.checked ? (

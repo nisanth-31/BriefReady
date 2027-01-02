@@ -17,17 +17,22 @@ const PRIORITY_STYLE = {
 };
 
 export default function ReviewPane({
-  confirmed,
-  unclear,
-  missing,
-  questions,
+  confirmed = [],
+  unclear = [],
+  missing = [],
+  questions = [],
   verificationSummary,
   activeQuote,
   onSelectQuote,
   onSaveAnswer,
   onApplyToBrief,
+  onApplyReplyToBrief,
   canSaveAnswers,
 }) {
+  const applyHandler = onApplyToBrief || onApplyReplyToBrief;
+  const allowSaveAnswers =
+    typeof canSaveAnswers === "boolean" ? canSaveAnswers : Boolean(onSaveAnswer);
+
   const [copiedMode, setCopiedMode] = useState("");
   const [editingIndex, setEditingIndex] = useState(null);
   const [draftAnswer, setDraftAnswer] = useState("");
@@ -66,6 +71,7 @@ export default function ReviewPane({
   };
 
   const handleSave = async (idx) => {
+    if (!onSaveAnswer) return;
     setSavingIdx(idx);
     const ok = await onSaveAnswer(idx, draftAnswer);
     setSavingIdx(null);
@@ -76,7 +82,8 @@ export default function ReviewPane({
   };
 
   const handleApply = (idx, q) => {
-    onApplyToBrief(q);
+    if (!applyHandler) return;
+    applyHandler(q);
     setAppliedIdx(idx);
     setTimeout(() => setAppliedIdx(null), 2000);
   };
@@ -117,7 +124,7 @@ export default function ReviewPane({
               <button
                 key={i}
                 type="button"
-                onClick={() => onSelectQuote(isSelected ? null : c.evidence)}
+                onClick={() => onSelectQuote && onSelectQuote(isSelected ? null : c.evidence)}
                 className={`w-full text-left rounded-xl border p-3 transition cursor-pointer ${
                   isSelected
                     ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20"
@@ -144,7 +151,7 @@ export default function ReviewPane({
               <button
                 key={i}
                 type="button"
-                onClick={() => onSelectQuote(isSelected ? null : u.evidence)}
+                onClick={() => onSelectQuote && onSelectQuote(isSelected ? null : u.evidence)}
                 className={`w-full text-left rounded-xl border p-3 transition cursor-pointer ${
                   isSelected
                     ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-500/20"
@@ -276,7 +283,7 @@ export default function ReviewPane({
                       value={draftAnswer}
                       onChange={(e) => setDraftAnswer(e.target.value)}
                       placeholder="Type the client's reply..."
-                      className="w-full text-xs rounded-lg border border-slate-300 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                      className="w-full text-xs rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                     />
                     <div className="flex gap-1.5">
                       <button
@@ -300,7 +307,7 @@ export default function ReviewPane({
                     </div>
                   </div>
                 ) : (
-                  canSaveAnswers && (
+                  allowSaveAnswers && (
                     <button
                       type="button"
                       onClick={() => {
