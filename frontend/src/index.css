@@ -80,3 +80,30 @@ header {
     box-shadow: none !important;
   }
 }
+@layer base {
+  body {
+    color: #0f172a;
+    background-color: #f8fafc;
+  }
+
+  input,
+  textarea,
+  select {
+    color: #0f172a;
+    caret-color: #0f172a;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748b;
+    opacity: 1;
+  }
+
+  /* Fix Chrome/Edge autofill hiding text */
+  input:-webkit-autofill,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: #0f172a;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+}
