@@ -296,7 +296,7 @@ export default function App() {
       missing: doc.missing || [],
       questions: doc.questions || [],
       checklist: Array.isArray(doc.checklist) ? doc.checklist : [],
-      brief: doc.brief || { summary: "", fields: {} },
+      brief: { summary: doc.brief?.summary || "", fields: Array.isArray(doc.brief?.fields) ? doc.brief.fields : [] },
       verificationSummary: doc.verificationSummary || null,
     });
   };
