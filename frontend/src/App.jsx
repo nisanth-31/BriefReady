@@ -58,6 +58,11 @@ export default function App() {
   const [briefs, setBriefs] = useState([]);
   const [briefsLoading, setBriefsLoading] = useState(false);
 
+  // Analytics modal state
+  const [analyticsScope, setAnalyticsScope] = useState("mine"); // "mine" | "team"
+  const [analyticsStats, setAnalyticsStats] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+
   // Active brief workspace state
   const [activeBriefId, setActiveBriefId] = useState(null);
   const [clarifyLinkToken, setClarifyLinkToken] = useState("");
@@ -94,13 +99,9 @@ export default function App() {
     [token]
   );
 
-  // Public client clarification link bypasses login completely
-  if (clarifyToken) {
-    return <ClientClarifyPage token={clarifyToken} apiBase={API_BASE} />;
-  }
-
   // Verify existing token on mount
   useEffect(() => {
+    if (clarifyToken) return;
     if (!token) {
       setAuthChecking(false);
       return;
@@ -131,7 +132,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, clarifyToken]);
 
   // Fetch briefs library (mine or team)
   const fetchBriefs = useCallback(
@@ -154,11 +155,46 @@ export default function App() {
     [token, historyScope]
   );
 
+  // Fetch analytics stats (mine or team)
+  const fetchAnalytics = useCallback(
+    async (scope = analyticsScope) => {
+      if (!token) return;
+      setAnalyticsLoading(true);
+      try {
+        const res = await fetch(`${API_BASE}/api/briefs/stats?scope=${scope}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error("Failed to load analytics");
+        const data = await res.json();
+        setAnalyticsStats(data);
+      } catch (err) {
+        console.error("Failed to fetch analytics:", err);
+        setAnalyticsStats(null);
+      } finally {
+        setAnalyticsLoading(false);
+      }
+    },
+    [token, analyticsScope]
+  );
+
   useEffect(() => {
+    if (clarifyToken) return;
     if (user && token) {
       fetchBriefs(historyScope);
     }
-  }, [user, token, historyScope, fetchBriefs]);
+  }, [user, token, historyScope, fetchBriefs, clarifyToken]);
+
+  useEffect(() => {
+    if (clarifyToken) return;
+    if (analyticsOpen && user && token) {
+      fetchAnalytics(analyticsScope);
+    }
+  }, [analyticsOpen, analyticsScope, user, token, fetchAnalytics, clarifyToken]);
+
+  // Public client clarification link bypasses login completely
+  if (clarifyToken) {
+    return <ClientClarifyPage token={clarifyToken} apiBase={API_BASE} />;
+  }
 
   // Auth handlers
   const handleAuthSuccess = (newToken, newUser) => {
@@ -170,11 +206,27 @@ export default function App() {
     showToast(`Welcome back, ${newUser.name || "there"}!`);
   };
 
+  const resetWorkspace = () => {
+    setActiveBriefId(null);
+    setClarifyLinkToken("");
+    setRawText("");
+    setProjectType("General Web App");
+    setAnalysis(null);
+    setStatus("draft");
+    setAssignee("");
+    setTeamNotes([]);
+    setScopeChecks([]);
+    setActivityLog([]);
+    setActiveQuote("");
+    setError("");
+  };
+
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_KEY);
     setToken("");
     setUser(null);
     setBriefs([]);
+    setAnalyticsStats(null);
     resetWorkspace();
     setProfileOpen(false);
     setAnalyticsOpen(false);
@@ -225,21 +277,6 @@ export default function App() {
     } catch (err) {
       showToast(err.message, "error");
     }
-  };
-
-  const resetWorkspace = () => {
-    setActiveBriefId(null);
-    setClarifyLinkToken("");
-    setRawText("");
-    setProjectType("General Web App");
-    setAnalysis(null);
-    setStatus("draft");
-    setAssignee("");
-    setTeamNotes([]);
-    setScopeChecks([]);
-    setActivityLog([]);
-    setActiveQuote("");
-    setError("");
   };
 
   const hydrateBrief = (doc) => {
@@ -359,7 +396,8 @@ export default function App() {
 
   // Open existing brief from dashboard or library drawer
   const handleOpenBrief = async (briefOrId) => {
-    const id = typeof briefOrId === "string" ? briefOrId : briefOrId?._id || briefOrId?.id;
+    const id =
+      typeof briefOrId === "string" ? briefOrId : briefOrId?._id || briefOrId?.id;
     if (!id) return;
 
     try {
@@ -587,7 +625,10 @@ export default function App() {
 
             <button
               type="button"
-              onClick={() => setAnalyticsOpen(true)}
+              onClick={() => {
+                setAnalyticsScope(historyScope);
+                setAnalyticsOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800/80 border border-transparent transition-colors"
               title="Analytics"
             >
@@ -650,7 +691,10 @@ export default function App() {
               resetWorkspace();
               setView("workspace");
             }}
-            onOpenAnalytics={() => setAnalyticsOpen(true)}
+            onOpenAnalytics={() => {
+              setAnalyticsScope(historyScope);
+              setAnalyticsOpen(true);
+            }}
             onOpenProfile={() => setProfileOpen(true)}
           />
         ) : (
@@ -750,7 +794,7 @@ export default function App() {
 
       {/* Slide-over Library Drawer */}
       <HistoryDrawer
-        isOpen={historyOpen}
+        open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         briefs={briefs}
         loading={briefsLoading}
@@ -765,16 +809,17 @@ export default function App() {
 
       {/* Analytics Modal */}
       <AnalyticsModal
-        isOpen={analyticsOpen}
+        open={analyticsOpen}
         onClose={() => setAnalyticsOpen(false)}
-        apiBase={API_BASE}
-        token={token}
-        initialScope={historyScope}
+        stats={analyticsStats}
+        loading={analyticsLoading}
+        scope={analyticsScope}
+        onScopeChange={setAnalyticsScope}
       />
 
       {/* Profile Modal */}
       <ProfileModal
-        isOpen={profileOpen}
+        open={profileOpen}
         onClose={() => setProfileOpen(false)}
         user={user}
         briefsCount={briefs.length}
