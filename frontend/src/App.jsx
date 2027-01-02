@@ -193,7 +193,7 @@ export default function App() {
 
   // Public client clarification link bypasses login completely
   if (clarifyToken) {
-    return <ClientClarifyPage token={clarifyToken} apiBase={API_BASE} />;
+    return <ClientClarifyPage clarifyToken={clarifyToken} apiBase={API_BASE} />;
   }
 
   // Auth handlers
@@ -735,7 +735,7 @@ export default function App() {
                     unclear={analysis.unclear}
                     activeQuote={activeQuote}
                     checklist={analysis.checklist}
-                    onChecklistChange={handleChecklistToggle}
+                    onToggleChecklist={handleChecklistToggle}
                   />
                 </div>
 
@@ -749,7 +749,8 @@ export default function App() {
                     activeQuote={activeQuote}
                     onSelectQuote={setActiveQuote}
                     onSaveAnswer={handleSaveQuestionAnswer}
-                    onApplyReplyToBrief={(text) => {
+                    canSaveAnswers={Boolean(activeBriefId)}
+                    onApplyToBrief={(text) => {
                       const updated = {
                         ...analysis.brief,
                         summary: `${analysis.brief?.summary || ""}\n\nClient Clarification: ${text}`.trim(),
@@ -772,6 +773,10 @@ export default function App() {
                     saving={saving}
                     isSaved={Boolean(activeBriefId)}
                     onBriefChange={handleBriefUpdate}
+                    setBrief={handleBriefUpdate}
+                    checklist={checklist}
+                    clarifyToken={clarifyLinkToken}
+                    onSaveShare={() => handleSaveBrief()}
                     onSave={() => handleSaveBrief()}
                     onNotify={showToast}
                   />
@@ -783,6 +788,7 @@ export default function App() {
             {analysis && (
               <ScopeAndActivityPanel
                 briefId={activeBriefId}
+                canUseServer={Boolean(activeBriefId)}
                 scopeChecks={scopeChecks}
                 activityLog={activityLog}
                 onRunScopeCheck={handleRunScopeCheck}
