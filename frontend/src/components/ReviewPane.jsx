@@ -39,11 +39,15 @@ export default function ReviewPane({
   const [savingIdx, setSavingIdx] = useState(null);
   const [appliedIdx, setAppliedIdx] = useState(null);
 
-  const pendingQuestions = questions.filter((q) => !q.answer?.trim());
-  const answeredCount = questions.length - pendingQuestions.length;
+  const safeConfirmed = Array.isArray(confirmed) ? confirmed : [];
+  const safeUnclear = Array.isArray(unclear) ? unclear : [];
+  const safeMissing = Array.isArray(missing) ? missing : [];
+  const safeQuestions = Array.isArray(questions) ? questions : [];
+  const pendingQuestions = safeQuestions.filter((q) => !q.answer?.trim());
+  const answeredCount = safeQuestions.length - pendingQuestions.length;
 
   const copyFollowUp = async (mode) => {
-    const list = pendingQuestions.length > 0 ? pendingQuestions : questions;
+    const list = pendingQuestions.length > 0 ? pendingQuestions : safeQuestions;
     const text =
       mode === "whatsapp"
         ? [
@@ -115,10 +119,10 @@ export default function ReviewPane({
       {/* Confirmed */}
       <div>
         <h3 className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider mb-2">
-          Confirmed ({confirmed.length})
+          Confirmed ({safeConfirmed.length})
         </h3>
         <div className="space-y-2">
-          {confirmed.map((c, i) => {
+          {safeConfirmed.map((c, i) => {
             const isSelected = activeQuote === c.evidence;
             return (
               <button
@@ -142,10 +146,10 @@ export default function ReviewPane({
       {/* Unclear */}
       <div>
         <h3 className="text-[11px] font-bold text-amber-700 uppercase tracking-wider mb-2">
-          Unclear ({unclear.length})
+          Unclear ({safeUnclear.length})
         </h3>
         <div className="space-y-2">
-          {unclear.map((u, i) => {
+          {safeUnclear.map((u, i) => {
             const isSelected = activeQuote === u.evidence;
             return (
               <button
@@ -177,10 +181,10 @@ export default function ReviewPane({
       {/* Missing */}
       <div>
         <h3 className="text-[11px] font-bold text-red-700 uppercase tracking-wider mb-2">
-          Missing ({missing.length})
+          Missing ({safeMissing.length})
         </h3>
         <div className="flex flex-wrap gap-1.5">
-          {missing.map((m, i) => (
+          {safeMissing.map((m, i) => (
             <span
               key={i}
               className="text-xs font-medium bg-red-50 border border-red-200 text-red-800 px-2.5 py-1 rounded-full"
@@ -195,7 +199,7 @@ export default function ReviewPane({
       <div className="pt-3 border-t border-slate-100 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-            Client Response Tracker ({answeredCount}/{questions.length})
+            Client Response Tracker ({answeredCount}/{safeQuestions.length})
           </h3>
           <div className="flex gap-1.5 print:hidden">
             <button
@@ -218,7 +222,7 @@ export default function ReviewPane({
         </div>
 
         <ol className="space-y-2.5">
-          {questions.map((q, i) => {
+          {safeQuestions.map((q, i) => {
             const hasAnswer = Boolean(q.answer?.trim());
             const isEditing = editingIndex === i;
 

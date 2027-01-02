@@ -54,7 +54,10 @@ export default function RequestPane({
   onChecklistChange,
 }) {
   const toggleHandler = onToggleChecklist || onChecklistChange;
-  const segments = highlightText(rawText, confirmed, unclear);
+  const safeConfirmed = Array.isArray(confirmed) ? confirmed : [];
+  const safeUnclear = Array.isArray(unclear) ? unclear : [];
+  const safeChecklist = Array.isArray(checklist) ? checklist : [];
+  const segments = highlightText(String(rawText || ''), safeConfirmed, safeUnclear);
 
   return (
     <section className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col gap-6">
@@ -95,7 +98,7 @@ export default function RequestPane({
           Deliverables Checklist
         </h3>
         <ul className="space-y-2">
-          {checklist.map((item, idx) => (
+          {safeChecklist.map((item, idx) => (
             <li key={idx}>
               <button
                 type="button"

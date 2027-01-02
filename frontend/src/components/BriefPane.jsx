@@ -53,7 +53,8 @@ export default function BriefPane({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const safeSummary = brief?.summary || "";
-  const safeFields = brief?.fields || [];
+  const safeFields = Array.isArray(brief?.fields) ? brief.fields : [];
+  const safeChecklist = Array.isArray(checklist) ? checklist : [];
 
   const handleFieldChange = (index, value) => {
     if (!updateBrief || !brief) return;
@@ -73,7 +74,7 @@ export default function BriefPane({
         ...safeFields.map((f) => `- \`${f.label}\`: ${f.value}`),
         "",
         "## Engineering Checklist",
-        ...checklist.map(
+        ...safeChecklist.map(
           (item) =>
             `- [${item.checked ? "x" : " "}] ${item.label}${
               item.status === "tbd" && !item.checked ? " *(Blocked: TBD)*" : ""
@@ -92,7 +93,7 @@ export default function BriefPane({
         ...safeFields.map((f) => `- **${f.label}:** ${f.value}`),
         "",
         "## Deliverables Confirmation",
-        ...checklist.map((item) => `- [${item.checked ? "x" : " "}] ${item.label}`),
+        ...safeChecklist.map((item) => `- [${item.checked ? "x" : " "}] ${item.label}`),
         "",
         "**Client Approval:** ______________________  **Date:** ____________",
       ].join("\n");
@@ -108,7 +109,7 @@ export default function BriefPane({
       ...safeFields.map((f) => `- **${f.label}:** ${f.value}`),
       "",
       "## Deliverables Checklist",
-      ...checklist.map(
+      ...safeChecklist.map(
         (item) =>
           `- [${item.checked ? "x" : " "}] ${item.label}${
             item.status === "tbd" && !item.checked ? " *(TBD)*" : ""

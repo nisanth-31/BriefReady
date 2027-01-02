@@ -295,7 +295,7 @@ export default function App() {
       unclear: doc.unclear || [],
       missing: doc.missing || [],
       questions: doc.questions || [],
-      checklist: doc.checklist || [],
+      checklist: Array.isArray(doc.checklist) ? doc.checklist : [],
       brief: doc.brief || { summary: "", fields: {} },
       verificationSummary: doc.verificationSummary || null,
     });
