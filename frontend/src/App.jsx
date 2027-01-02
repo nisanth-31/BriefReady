@@ -436,7 +436,16 @@ export default function App() {
   };
 
   // Update checklist / brief fields / status / assignee
-  const handleChecklistToggle = async (nextChecklist) => {
+  const handleChecklistToggle = async (nextOrIndex) => {
+    const current = Array.isArray(analysis?.checklist) ? analysis.checklist : [];
+    const nextChecklist =
+      typeof nextOrIndex === 'number'
+        ? current.map((item, idx) =>
+            idx === nextOrIndex ? { ...item, checked: !item.checked } : item
+          )
+        : Array.isArray(nextOrIndex)
+          ? nextOrIndex
+          : current;
     setAnalysis((prev) => (prev ? { ...prev, checklist: nextChecklist } : prev));
     if (activeBriefId) {
       await handleSaveBrief({ checklist: nextChecklist });
