@@ -37,6 +37,17 @@ function getInitials(name = "") {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function unwrapBriefDoc(data) {
+  if (!data) return null;
+  if (data._id || data.id || data.rawText !== undefined || Array.isArray(data.confirmed)) {
+    return data;
+  }
+  if (data.brief && (data.brief._id || data.brief.id || data.brief.rawText !== undefined)) {
+    return data.brief;
+  }
+  return data;
+}
+
 export default function App() {
   // Check for public zero-login client clarification route (?clarify=<token>)
   const clarifyToken = new URLSearchParams(window.location.search).get("clarify");
@@ -67,7 +78,7 @@ export default function App() {
   const [activeBriefId, setActiveBriefId] = useState(null);
   const [clarifyLinkToken, setClarifyLinkToken] = useState("");
   const [rawText, setRawText] = useState("");
-  const [projectType, setProjectType] = useState("General Web App");
+  const [projectType, setProjectType] = useState("auto");
   const [analysis, setAnalysis] = useState(null);
   const [status, setStatus] = useState("draft");
   const [assignee, setAssignee] = useState("");
@@ -145,7 +156,7 @@ export default function App() {
         });
         if (!res.ok) throw new Error("Failed to load briefs");
         const data = await res.json();
-        setBriefs(Array.isArray(data) ? data : data.briefs || []);
+        setBriefs(Array.isArray(data) ? data : Array.isArray(data.briefs) ? data.briefs : []);
       } catch (err) {
         console.error("Failed to fetch briefs:", err);
       } finally {
@@ -210,7 +221,7 @@ export default function App() {
     setActiveBriefId(null);
     setClarifyLinkToken("");
     setRawText("");
-    setProjectType("General Web App");
+    setProjectType("auto");
     setAnalysis(null);
     setStatus("draft");
     setAssignee("");
@@ -279,31 +290,37 @@ export default function App() {
     }
   };
 
-  const hydrateBrief = (doc) => {
+  const hydrateBrief = (rawData) => {
+    const doc = unwrapBriefDoc(rawData);
+    if (!doc) return;
+
     setActiveBriefId(doc._id || doc.id || null);
     setClarifyLinkToken(doc.clarifyToken || "");
     setRawText(doc.rawText || "");
-    setProjectType(doc.projectType || "General Web App");
+    setProjectType(doc.projectType || "auto");
     setStatus(doc.status || "draft");
     setAssignee(doc.assignee || "");
-    setTeamNotes(doc.teamNotes || []);
-    setScopeChecks(doc.scopeChecks || []);
-    setActivityLog(doc.activityLog || []);
+    setTeamNotes(Array.isArray(doc.teamNotes) ? doc.teamNotes : []);
+    setScopeChecks(Array.isArray(doc.scopeChecks) ? doc.scopeChecks : []);
+    setActivityLog(Array.isArray(doc.activityLog) ? doc.activityLog : []);
     setActiveQuote("");
     setAnalysis({
-      confirmed: doc.confirmed || [],
-      unclear: doc.unclear || [],
-      missing: doc.missing || [],
-      questions: doc.questions || [],
+      confirmed: Array.isArray(doc.confirmed) ? doc.confirmed : [],
+      unclear: Array.isArray(doc.unclear) ? doc.unclear : [],
+      missing: Array.isArray(doc.missing) ? doc.missing : [],
+      questions: Array.isArray(doc.questions) ? doc.questions : [],
       checklist: Array.isArray(doc.checklist) ? doc.checklist : [],
-      brief: { summary: doc.brief?.summary || "", fields: Array.isArray(doc.brief?.fields) ? doc.brief.fields : [] },
+      brief: {
+        summary: doc.brief?.summary || "",
+        fields: Array.isArray(doc.brief?.fields) ? doc.brief.fields : [],
+      },
       verificationSummary: doc.verificationSummary || null,
     });
   };
 
   // Analyze raw client request via backend Gemini + evidence check pipeline
-  const handleAnalyze = async (text, selectedProjectType) => {
-    const cleanText = (text || "").trim();
+  const handleAnalyze = async (textArg, selectedProjectType) => {
+    const cleanText = (typeof textArg === "string" ? textArg : rawText).trim();
     if (cleanText.length < 10) {
       setError("Please paste at least 10 characters of the client request.");
       return;
@@ -335,7 +352,18 @@ export default function App() {
       setTeamNotes([]);
       setScopeChecks([]);
       setActivityLog([]);
-      setAnalysis(data);
+      setAnalysis({
+        confirmed: Array.isArray(data.confirmed) ? data.confirmed : [],
+        unclear: Array.isArray(data.unclear) ? data.unclear : [],
+        missing: Array.isArray(data.missing) ? data.missing : [],
+        questions: Array.isArray(data.questions) ? data.questions : [],
+        checklist: Array.isArray(data.checklist) ? data.checklist : [],
+        brief: {
+          summary: data.brief?.summary || "",
+          fields: Array.isArray(data.brief?.fields) ? data.brief.fields : [],
+        },
+        verificationSummary: data.verificationSummary || null,
+      });
       setView("workspace");
       showToast("Brief analyzed & quotes verified!");
     } catch (err) {
@@ -380,10 +408,13 @@ export default function App() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to save brief");
 
-      const saved = data.brief || data;
+      const saved = unwrapBriefDoc(data);
       hydrateBrief(saved);
+      if (saved?.clarifyToken) {
+        setClarifyLinkToken(saved.clarifyToken);
+      }
       await fetchBriefs(historyScope);
-      showToast(isExisting ? "Changes saved!" : "Brief saved to library!");
+      showToast(isExisting ? "Changes saved!" : "Brief saved! Client link ready.");
       return saved;
     } catch (err) {
       setError(err.message);
@@ -406,7 +437,7 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to load brief");
-      hydrateBrief(data.brief || data);
+      hydrateBrief(data);
       setHistoryOpen(false);
       setView("workspace");
     } catch (err) {
@@ -435,11 +466,11 @@ export default function App() {
     }
   };
 
-  // Update checklist / brief fields / status / assignee
+  // Update checklist (supports index number OR updated array)
   const handleChecklistToggle = async (nextOrIndex) => {
     const current = Array.isArray(analysis?.checklist) ? analysis.checklist : [];
     const nextChecklist =
-      typeof nextOrIndex === 'number'
+      typeof nextOrIndex === "number"
         ? current.map((item, idx) =>
             idx === nextOrIndex ? { ...item, checked: !item.checked } : item
           )
@@ -452,11 +483,9 @@ export default function App() {
     }
   };
 
-  const handleBriefUpdate = async (nextBrief) => {
+  // Update brief locally while typing (click "Save & Share" to persist to MongoDB)
+  const handleBriefUpdate = (nextBrief) => {
     setAnalysis((prev) => (prev ? { ...prev, brief: nextBrief } : prev));
-    if (activeBriefId) {
-      await handleSaveBrief({ brief: nextBrief });
-    }
   };
 
   const handleStatusChange = async (nextStatus) => {
@@ -466,16 +495,13 @@ export default function App() {
     }
   };
 
-  const handleAssigneeChange = async (nextAssignee) => {
+  const handleAssigneeChange = (nextAssignee) => {
     setAssignee(nextAssignee);
-    if (activeBriefId) {
-      await handleSaveBrief({ assignee: nextAssignee });
-    }
   };
 
   // Client Response Tracker (PUT /api/briefs/:id/questions/:index)
   const handleSaveQuestionAnswer = async (index, answer) => {
-    if (!analysis) return;
+    if (!analysis) return false;
 
     const updatedQuestions = (analysis.questions || []).map((q, i) =>
       i === index
@@ -491,7 +517,7 @@ export default function App() {
 
     if (!activeBriefId) {
       showToast("Save brief first to persist replies", "error");
-      return;
+      return false;
     }
 
     try {
@@ -505,16 +531,18 @@ export default function App() {
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to save answer");
-      hydrateBrief(data.brief || data);
+      hydrateBrief(data);
       showToast("Client answer saved!");
+      return true;
     } catch (err) {
       showToast(err.message, "error");
+      return false;
     }
   };
 
   // Team note (POST /api/briefs/:id/notes)
   const handleAddTeamNote = async (text) => {
-    if (!activeBriefId || !text.trim()) return;
+    if (!activeBriefId || !text.trim()) return false;
     try {
       const res = await fetch(`${API_BASE}/api/briefs/${activeBriefId}/notes`, {
         method: "POST",
@@ -523,18 +551,22 @@ export default function App() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to add note");
-      hydrateBrief(data.brief || data);
+      hydrateBrief(data);
       showToast("Note added");
+      return true;
     } catch (err) {
       showToast(err.message, "error");
+      return false;
     }
   };
 
   // Scope Change Detector (POST /api/briefs/:id/scope-check)
+  // Returns "" on success, or an error string on failure
   const handleRunScopeCheck = async (followUpText) => {
     if (!activeBriefId) {
-      showToast("Save the brief first to run scope checks", "error");
-      return null;
+      const msg = "Save the brief first to run scope checks";
+      showToast(msg, "error");
+      return msg;
     }
     try {
       const res = await fetch(
@@ -546,13 +578,18 @@ export default function App() {
         }
       );
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Scope check failed");
-      if (data.brief) hydrateBrief(data.brief);
+      if (!res.ok) {
+        const msg = data.error || "Scope check failed";
+        showToast(msg, "error");
+        return msg;
+      }
+      hydrateBrief(data);
       showToast("Scope check complete!");
-      return data.scopeCheck || data;
+      return "";
     } catch (err) {
-      showToast(err.message, "error");
-      return null;
+      const msg = err.message || "Scope check failed";
+      showToast(msg, "error");
+      return msg;
     }
   };
 
@@ -576,7 +613,7 @@ export default function App() {
   return (
     <div className="min-h-screen text-slate-100 flex flex-col">
       {/* Sticky SaaS Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl no-print">
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Brand */}
           <button
@@ -711,8 +748,10 @@ export default function App() {
             {/* Input Bar */}
             <InputBar
               rawText={rawText}
+              setRawText={setRawText}
               onRawTextChange={setRawText}
               projectType={projectType}
+              setProjectType={setProjectType}
               onProjectTypeChange={setProjectType}
               onAnalyze={handleAnalyze}
               loading={analyzing}
@@ -727,6 +766,7 @@ export default function App() {
                 teamNotes={teamNotes}
                 saving={saving}
                 isSaved={Boolean(activeBriefId)}
+                canSaveNotes={Boolean(activeBriefId)}
                 onStatusChange={handleStatusChange}
                 onAssigneeChange={handleAssigneeChange}
                 onAddNote={handleAddTeamNote}
@@ -759,13 +799,18 @@ export default function App() {
                     onSelectQuote={setActiveQuote}
                     onSaveAnswer={handleSaveQuestionAnswer}
                     canSaveAnswers={Boolean(activeBriefId)}
-                    onApplyToBrief={(text) => {
+                    onApplyToBrief={(qOrText) => {
+                      const replyText =
+                        typeof qOrText === "string"
+                          ? qOrText
+                          : qOrText?.answer || qOrText?.text || "";
+                      if (!replyText.trim()) return;
                       const updated = {
                         ...analysis.brief,
-                        summary: `${analysis.brief?.summary || ""}\n\nClient Clarification: ${text}`.trim(),
+                        summary: `${analysis.brief?.summary || ""}\n\nClient Clarification: ${replyText}`.trim(),
                       };
                       handleBriefUpdate(updated);
-                      showToast("Reply applied to brief!");
+                      showToast("Reply applied to brief! Click Save & Share to persist.");
                     }}
                   />
                 </div>
@@ -783,7 +828,7 @@ export default function App() {
                     isSaved={Boolean(activeBriefId)}
                     onBriefChange={handleBriefUpdate}
                     setBrief={handleBriefUpdate}
-                    checklist={analysis?.checklist || []}
+                    checklist={analysis.checklist}
                     clarifyToken={clarifyLinkToken}
                     onSaveShare={() => handleSaveBrief()}
                     onSave={() => handleSaveBrief()}
@@ -816,6 +861,7 @@ export default function App() {
         scope={historyScope}
         onScopeChange={setHistoryScope}
         teamCode={user.teamCode || ""}
+        onSaveTeamCode={handleUpdateTeamCode}
         onUpdateTeamCode={handleUpdateTeamCode}
         onLoadBrief={handleOpenBrief}
         onDeleteBrief={handleDeleteBrief}
@@ -844,7 +890,7 @@ export default function App() {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-medium shadow-2xl backdrop-blur-md no-print ${
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-medium shadow-2xl backdrop-blur-md print:hidden ${
             toast.type === "error"
               ? "bg-rose-950/90 border-rose-500/40 text-rose-200"
               : "bg-emerald-950/90 border-emerald-500/40 text-emerald-200"
