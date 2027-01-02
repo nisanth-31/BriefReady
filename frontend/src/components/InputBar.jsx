@@ -26,19 +26,33 @@ const VOICE_LANGS = [
 ];
 
 export default function InputBar({
-  rawText,
+  rawText = "",
   setRawText,
-  projectType,
+  onRawTextChange,
+  projectType = "auto",
   setProjectType,
+  onProjectTypeChange,
   onAnalyze,
-  loading,
-  slowWarning,
-  error,
+  loading = false,
+  slowWarning = false,
+  error = "",
 }) {
+  const updateRawText = setRawText || onRawTextChange;
+  const updateProjectType = setProjectType || onProjectTypeChange;
+
   const [voiceLang, setVoiceLang] = useState("en-IN");
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState("");
   const recognitionRef = useRef(null);
+
+  const applyRawText = (next) => {
+    if (!updateRawText) return;
+    if (typeof next === "function") {
+      updateRawText(next(rawText));
+    } else {
+      updateRawText(next);
+    }
+  };
 
   const toggleVoice = () => {
     setVoiceError("");
@@ -67,7 +81,7 @@ export default function InputBar({
         }
       }
       if (transcript.trim()) {
-        setRawText((prev) => (prev ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
+        applyRawText((prev) => (prev ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
       }
     };
 
@@ -103,8 +117,8 @@ export default function InputBar({
               key={s.label}
               type="button"
               onClick={() => {
-                setRawText(s.text);
-                setProjectType(s.type);
+                applyRawText(s.text);
+                if (updateProjectType) updateProjectType(s.type);
               }}
               className="text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 transition cursor-pointer"
             >
@@ -117,7 +131,7 @@ export default function InputBar({
       <div className="relative">
         <textarea
           value={rawText}
-          onChange={(e) => setRawText(e.target.value)}
+          onChange={(e) => applyRawText(e.target.value)}
           rows={3}
           placeholder="Paste a client message (English, Tamil, Hindi) or click the Mic button to dictate call notes..."
           className="w-full rounded-xl border border-slate-300 bg-slate-50/40 pl-4 pr-14 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 focus:bg-white transition resize-y"
@@ -141,7 +155,7 @@ export default function InputBar({
         <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={projectType}
-            onChange={(e) => setProjectType(e.target.value)}
+            onChange={(e) => updateProjectType && updateProjectType(e.target.value)}
             aria-label="Project type"
             className="text-xs font-medium rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 cursor-pointer"
           >
